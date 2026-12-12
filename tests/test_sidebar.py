@@ -22,6 +22,12 @@ class Helpers(unittest.TestCase):
         self.assertEqual(sidebar.folder_of(terms, 2), "my orbz", "never an app pane's")
         self.assertEqual(sidebar.folder_of([], 1), "")
 
+    def test_without_dreamers_folder_the_process_folder(self):
+        terms = [{"pane": 7, "command": "2.1.346"}]
+        self.assertEqual(sidebar.folder_of(terms, 7, {7: os.getpid()}),
+                         os.path.basename(os.getcwd()) or "/")
+        self.assertEqual(sidebar.folder_of(terms, 7), "", "no process id, no folder")
+
 
 if __name__ == "__main__":
     unittest.main()
