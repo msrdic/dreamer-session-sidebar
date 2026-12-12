@@ -15,6 +15,7 @@ import os
 import sys
 import threading
 import time
+import tomllib
 import urllib.parse
 import urllib.request
 
@@ -26,6 +27,12 @@ PORT = 47631
 ORIGIN = "http://127.0.0.1:%d" % PORT
 HERE = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(HERE, "web")
+def app_version():
+    with open(os.path.join(HERE, "app.toml"), "rb") as f:
+        return tomllib.load(f).get("version", "0")
+
+
+VERSION = app_version()
 POLL_S = 0.5
 HOSTS_EVERY = 10  # polls between reads of the hosts
 LOCAL = "This machine"
@@ -135,7 +142,7 @@ def poll():
         local["sessions"].append({"name": s["name"], "rows": rows})
     others = [{"name": h["name"], "state": h.get("state", ""), "detail": h.get("detail") or "",
                "local": False, "sessions": []} for h in hosts["list"]]
-    return {"now": now, "hosts": [local] + others}
+    return {"version": VERSION, "now": now, "hosts": [local] + others}
 
 
 def follower():
@@ -168,7 +175,8 @@ def tree():
     if problem[0]:
         child = {"key": "problem", "type": "text", "text": problem[0]}
     else:
-        child = {"key": "page", "type": "web", "src": ORIGIN + "/"}
+        # The version in the address: a new install loads the new page.
+        child = {"key": "page", "type": "web", "src": "%s/?v=%s" % (ORIGIN, VERSION)}
     return {"title": "Sessions", "status": "",
             "root": {"key": "main", "type": "column", "children": [child]}}
 

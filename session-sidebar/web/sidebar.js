@@ -44,9 +44,17 @@ function say(text) {
   problem.textContent = text || "";
 }
 
+// The version this page was loaded for (?v= in its address).
+const LOADED = new URLSearchParams(location.search).get("v");
+
 async function poll() {
   try {
     const s = await ask("/state");
+    // A newer sidebar.py serves a newer page: load it.
+    if (s.version && LOADED && s.version !== LOADED) {
+      location.replace("/?v=" + encodeURIComponent(s.version));
+      return;
+    }
     if (s.error) {
       say(s.error);
       return;
