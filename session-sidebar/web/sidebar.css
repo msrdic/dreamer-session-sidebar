@@ -1,0 +1,200 @@
+/* Tokyo Night, the terminal theme in use. A web page cannot read
+   Dreamer's theme, so the colours are named here once. */
+:root {
+  --bg: #1a1b26;
+  --bg-row: #1f2335;
+  --bg-hover: #292e42;
+  --bg-active: #2f3549;
+  --fg: #c0caf5;
+  --fg-dim: #737aa2;
+  --fg-faint: #545c7e;
+  --line: #292e42;
+  --blue: #7aa2f7;
+  --green: #9ece6a;
+  --orange: #ff9e64;
+  --red: #f7768e;
+  --yellow: #e0af68;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font: 12px/1.35 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  -webkit-user-select: none;
+  user-select: none;
+  overflow-x: hidden;
+}
+
+header {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 10px 10px 6px;
+  position: sticky;
+  top: 0;
+  background: var(--bg);
+  z-index: 1;
+}
+.title { font-weight: 600; letter-spacing: .02em; }
+.summary { color: var(--fg-dim); margin-left: auto; white-space: nowrap; }
+.summary .attention { color: var(--orange); }
+
+.problem {
+  margin: 4px 10px 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--red) 15%, transparent);
+  color: var(--red);
+}
+
+section { padding: 4px 0 8px; }
+h2 {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 6px 10px 3px;
+  font-size: 10.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: .06em;
+  color: var(--fg-dim);
+}
+h2 .state { margin-left: auto; text-transform: none; letter-spacing: 0; font-weight: 400; }
+h2 .state.live { color: var(--green); }
+h2 .state.connecting { color: var(--yellow); }
+h2 .state.failed, h2 .state.closed { color: var(--fg-faint); }
+h3 {
+  margin: 0;
+  padding: 4px 10px 2px 14px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--fg-faint);
+}
+.note { padding: 2px 10px 4px 14px; color: var(--fg-faint); }
+
+.row {
+  display: grid;
+  grid-template-columns: 3px minmax(0, 1fr) auto;
+  column-gap: 8px;
+  align-items: center;
+  margin: 1px 6px;
+  padding: 5px 6px 5px 0;
+  border-radius: 6px;
+  cursor: pointer;
+  outline: none;
+}
+.row:hover { background: var(--bg-hover); }
+.row:focus-visible { box-shadow: inset 0 0 0 1px var(--blue); }
+.row.active { background: var(--bg-active); }
+
+.swatch {
+  grid-row: 1 / span 2;
+  align-self: stretch;
+  width: 3px;
+  border-radius: 2px;
+  margin-left: 0;
+}
+.name {
+  display: flex;
+  min-width: 0;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.name .head { overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; min-width: 0; }
+.name .tail { flex: 0 0 auto; }
+.row.idle .name { color: var(--fg-dim); }
+.row.active .name { color: var(--fg); }
+.detail {
+  grid-column: 2;
+  color: var(--fg-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 11px;
+}
+.row.attention .detail .why { color: var(--orange); }
+.row.busy .detail .why { color: var(--blue); }
+.row.asks .detail .why { color: var(--red); }
+
+.side {
+  grid-column: 3;
+  grid-row: 1 / span 2;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* The activity dot: still when idle, turning when busy, beating when it
+   needs you. The words beside it say the same, for anyone who cannot
+   tell the colours apart. */
+.dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.idle .dot { background: transparent; box-shadow: inset 0 0 0 1px var(--fg-faint); }
+.busy .dot {
+  border: 2px solid color-mix(in srgb, var(--blue) 30%, transparent);
+  border-top-color: var(--blue);
+  animation: turn .9s linear infinite;
+}
+.attention .dot { background: var(--orange); animation: beat 1.4s ease-in-out infinite; }
+.attention.asks .dot { background: var(--red); }
+@keyframes turn { to { transform: rotate(360deg); } }
+@keyframes beat {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--orange) 60%, transparent); }
+  50% { box-shadow: 0 0 0 4px transparent; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .busy .dot, .attention .dot { animation: none; }
+}
+
+.pin {
+  border: 0;
+  background: none;
+  padding: 0 2px;
+  color: var(--fg-faint);
+  font-size: 11px;
+  cursor: pointer;
+  visibility: hidden;
+}
+.row:hover .pin, .row:focus-within .pin, .row.pinned .pin { visibility: visible; }
+.row.pinned .pin { color: var(--yellow); }
+
+.menu {
+  position: fixed;
+  z-index: 2;
+  min-width: 150px;
+  padding: 4px;
+  border-radius: 8px;
+  background: var(--bg-row);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, .45), 0 0 0 1px var(--line);
+}
+.menu button {
+  display: block;
+  width: 100%;
+  border: 0;
+  background: none;
+  color: var(--fg);
+  text-align: left;
+  font: inherit;
+  padding: 4px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.menu button:hover { background: var(--bg-hover); }
+.menu .colours { display: flex; gap: 6px; padding: 6px 8px 4px; }
+.menu .colours button {
+  width: 14px; height: 14px; padding: 0; border-radius: 50%;
+}
+.menu .colours button[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--bg-row), 0 0 0 3px var(--fg); }
+
+.empty { padding: 16px 12px; color: var(--fg-dim); }
+
+/* Narrow: the name and the dot are what matter. */
+@media (max-width: 150px) {
+  .detail, .summary { display: none; }
+  .pin { display: none; }
+}

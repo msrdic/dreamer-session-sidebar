@@ -1,0 +1,32 @@
+# Session Sidebar: every host and every tmux window, each with its own
+# colour and what it is doing: working, waiting for you, or done. Click
+# one to go there; pin the ones you use most to the top.
+#
+# Made to be pinned on the left of every window (see the README):
+#   pinned:
+#     - app: msrdic.session-sidebar
+#       side: left
+#       size: 22%
+schema_version = 2
+id = "msrdic.session-sidebar"
+version = "0.1.2"
+title = "Sessions"
+# process: sidebar.py, which serves the page. tmux.topology: sessions
+# and windows. terminal.list: each pane's program and how long it has
+# been quiet. agents.notifications: an agent waiting for you. hosts.list:
+# the hosts and their state. actions.submit: go to the window you click.
+capabilities = ["process", "tmux.topology", "terminal.list", "agents.notifications", "hosts.list", "actions.submit"]
+# It lists and selects windows other than its own.
+all_panes = true
+
+[package]
+description = "Hosts and sessions in a sidebar, with activity and attention indicators"
+repository = "https://github.com/msrdic/dreamer-session-sidebar"
+
+# A pinned app's page has no bridge to Dreamer, so sidebar.py serves
+# web/index.html on the loopback address and makes the page's calls.
+[process]
+command = ["python3", "sidebar.py"]
+
+[web]
+url = "http://127.0.0.1:47631"
