@@ -1,13 +1,10 @@
-// The sidebar: reads Dreamer through sidebar.py every second and draws
-// what model.js makes of it. What you choose (pins, colours) and which
-// windows you have seen are kept in this app's own storage.
-import { build, ago, track, windowKey } from "./model.js";
+// The sidebar: draws the state sidebar.py works out (GET /state) and
+// asks it to go to a window (POST /go). What you choose, pins and
+// colours, is kept in this app's own storage.
 
-const LOCAL = "This machine";
-const POLL_MS = 1000;
-const HOSTS_EVERY = 5;
+const POLL_MS = 700;
 
-// Tokyo Night's accents, for telling sessions apart.
+// Tokyo Night's accents, for telling windows apart.
 const COLOURS = ["#7aa2f7", "#7dcfff", "#9ece6a", "#bb9af7", "#ff9e64", "#f7768e", "#e0af68", "#1abc9c"];
 
 const list = document.getElementById("list");
@@ -15,9 +12,6 @@ const problem = document.getElementById("problem");
 const summary = document.getElementById("summary");
 
 const store = load();
-let memory = { cmds: {}, done: {} };
-let hosts = [];
-let ticks = 0;
 let view = null;
 let drawn = "";
 let menu = null;
@@ -25,27 +19,44 @@ let menu = null;
 function load() {
   try {
     const s = JSON.parse(localStorage.getItem("sidebar") || "{}");
-    return { pinned: s.pinned || [], colours: s.colours || {}, seen: s.seen || {} };
+    return { pinned: s.pinned || [], colours: s.colours || {} };
   } catch {
-    return { pinned: [], colours: {}, seen: {} };
+    return { pinned: [], colours: {} };
   }
 }
 
 function save() {
-  localStorage.setItem("sidebar", JSON.stringify(store));
+  localStorage.setItem("sidebar", JSON.stringify({ pinned: store.pinned, colours: store.colours }));
 }
 
-// sidebar.py makes the calls: a pinned app's page has no window.dreamer.
-async function call(method, params = {}) {
-  const r = await fetch("/call", {
-    method: "POST",
+async function ask(path, body) {
+  const r = await fetch(path, {
+    method: body ? "POST" : "GET",
     headers: { "Content-Type": "application/json", "X-Sidebar": "1" },
-    body: JSON.stringify({ method, params }),
+    body: body ? JSON.stringify(body) : undefined,
   });
   if (!r.ok) throw new Error("the sidebar's server answered " + r.status);
-  const body = await r.json();
-  if (body.error) throw Object.assign(new Error(body.error.message), { code: body.error.code });
-  return body.result;
+  return r.json();
+}
+
+function say(text) {
+  problem.hidden = !text;
+  problem.textContent = text || "";
+}
+
+async function poll() {
+  try {
+    const s = await ask("/state");
+    if (s.error) {
+      say(s.error);
+      return;
+    }
+    view = s;
+    say("");
+    draw();
+  } catch (e) {
+    say("Cannot reach the sidebar's server: " + (e.message || e));
+  }
 }
 
 function colourOf(row) {
@@ -56,104 +67,81 @@ function colourOf(row) {
   return COLOURS[h % COLOURS.length];
 }
 
-function say(text) {
-  problem.hidden = !text;
-  problem.textContent = text || "";
-}
-
-async function poll() {
-  try {
-    const wantHosts = ticks++ % HOSTS_EVERY === 0;
-    const [topology, terms, notes, hostList] = await Promise.all([
-      call("tmux.topology"),
-      call("terminal.list"),
-      call("agents.notifications"),
-      wantHosts ? call("hosts.list").catch(() => null) : Promise.resolve(null),
-    ]);
-    if (hostList) hosts = hostList.hosts || [];
-    const now = Date.now();
-    const terminals = terms.terminals || [];
-    memory = track(memory, terminals, now);
-    // The window each session shows is seen now: what happens there
-    // happens in front of you.
-    for (const s of topology.sessions || []) {
-      const w = (topology.windows || []).find((x) => x.id === s.active_window);
-      if (w) store.seen[keyOf(s.name, w.name)] = now;
-    }
-    save();
-    view = build({
-      host: LOCAL, topology, terminals, notes: notes.notifications || [],
-      hosts, store, memory, now,
-    });
-    say("");
-    draw(now);
-  } catch (e) {
-    say("Cannot read Dreamer: " + (e && e.message ? e.message : String(e)));
-  }
-}
-
-function keyOf(session, window) {
-  return windowKey(LOCAL, session, window);
-}
-
 function esc(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+function ago(ms) {
+  const s = Math.round(ms / 1000);
+  if (s < 60) return "now";
+  if (s < 3600) return Math.floor(s / 60) + "m";
+  if (s < 86400) return Math.floor(s / 3600) + "h";
+  return Math.floor(s / 86400) + "d";
 }
 
 /** The name in two parts, so a narrow pane cuts the middle and keeps
  * the end, where names differ most. */
 function nameHtml(name) {
   if (name.length <= 16) return `<span class="head">${esc(name)}</span>`;
-  const tail = name.slice(-6);
-  return `<span class="head">${esc(name.slice(0, -6))}</span><span class="tail">${esc(tail)}</span>`;
+  return `<span class="head">${esc(name.slice(0, -6))}</span><span class="tail">${esc(name.slice(-6))}</span>`;
 }
 
-function rowHtml(r, now) {
-  const why = r.why ? `<span class="why">${esc(r.why)}</span>` : "";
-  const since = r.level === "attention" && r.since ? ` · ${now - r.since < 60000 ? "now" : ago(now - r.since)}` : "";
-  const parts = [why + since, esc(r.folder)].filter(Boolean);
-  const classes = ["row", r.level, r.active ? "active" : "", r.pinned ? "pinned" : "", r.why === "asks permission" ? "asks" : ""].join(" ");
-  const label = `${r.name}${r.why ? ", " + r.why : ""}${r.pinned ? ", pinned" : ""}`;
+const NEEDS = new Set(["blocked", "done"]);
+
+function rowHtml(r) {
+  const pinned = store.pinned.includes(r.key);
+  const when = NEEDS.has(r.level) && r.since ? " · " + ago(view.now - r.since) : "";
+  const why = r.why ? `<span class="why">${esc(r.why)}</span>${when}` : "";
+  const detail = [why, esc(r.folder)].filter(Boolean).join(" · ") || "&nbsp;";
+  const classes = ["row", r.level, r.active ? "active" : "", pinned ? "pinned" : ""].join(" ");
+  const label = `${r.name}${r.why ? ", " + r.why : ""}${pinned ? ", pinned" : ""}`;
   return `<div class="${classes}" tabindex="0" role="button" data-key="${esc(r.key)}" aria-label="${esc(label)}">
     <span class="swatch" style="background:${colourOf(r)}"></span>
     <span class="name">${nameHtml(r.name)}</span>
-    <span class="side"><button class="pin" title="${r.pinned ? "Unpin" : "Pin to top"}" aria-label="${r.pinned ? "Unpin" : "Pin to top"}">${r.pinned ? "★" : "☆"}</button><span class="dot"></span></span>
-    <span class="detail">${parts.join(" · ") || "&nbsp;"}</span>
+    <span class="side"><button class="pin" title="${pinned ? "Unpin" : "Pin"}" aria-label="${pinned ? "Unpin" : "Pin"}">${pinned ? "★" : "☆"}</button><span class="dot"></span></span>
+    <span class="detail">${detail}</span>
   </div>`;
 }
 
-function draw(now) {
-  if (!view || menu) return;
+function allRows() {
   const rows = [];
-  let html = "";
-  if (view.pinned.length) {
-    html += `<section><h2>Pinned</h2>${view.pinned.map((r) => rowHtml(r, now)).join("")}</section>`;
-  }
+  for (const h of view.hosts) for (const s of h.sessions) rows.push(...s.rows);
+  return rows;
+}
+
+function draw() {
+  if (!view || menu) return;
+  const rows = allRows();
+  // What needs you: an agent asking first, then finished work, the
+  // longest waiting first.
+  const needs = rows.filter((r) => NEEDS.has(r.level))
+    .sort((a, b) => (a.level === b.level ? a.since - b.since : a.level === "blocked" ? -1 : 1));
+  const pinned = store.pinned.map((k) => rows.find((r) => r.key === k)).filter((r) => r && !NEEDS.has(r.level));
+  const placed = new Set([...needs, ...pinned].map((r) => r.key));
+  let html = `<section class="needs"><h2>Needs you</h2>${
+    needs.length ? needs.map(rowHtml).join("") : `<div class="note">Nothing waits for you.</div>`}</section>`;
+  if (pinned.length) html += `<section><h2>Pinned</h2>${pinned.map(rowHtml).join("")}</section>`;
   for (const h of view.hosts) {
     const state = h.local ? "" : `<span class="state ${esc(h.state)}">${esc(h.state)}</span>`;
     html += `<section><h2>${esc(h.name)}${state}</h2>`;
     if (h.local) {
       const many = h.sessions.length > 1;
       for (const s of h.sessions) {
-        const unpinned = s.rows.filter((r) => !r.pinned);
-        rows.push(...s.rows);
+        const rest = s.rows.filter((r) => !placed.has(r.key));
         if (many) html += `<h3>${esc(s.name)}</h3>`;
-        html += unpinned.map((r) => rowHtml(r, now)).join("");
+        html += rest.map(rowHtml).join("");
         if (!s.rows.length) html += `<div class="note">No windows</div>`;
       }
       if (!h.sessions.length) html += `<div class="note">No sessions</div>`;
     } else {
-      const why = h.state === "live"
-        ? "Open it from the strip at the top to see its sessions."
-        : h.detail || "Not connected.";
+      const why = h.state === "live" ? "Open it from the strip at the top to see its sessions." : h.detail || "Not connected.";
       html += `<div class="note">${esc(why)}</div>`;
     }
     html += `</section>`;
   }
-  const need = rows.filter((r) => r.level === "attention").length;
-  const busy = rows.filter((r) => r.level === "busy").length;
-  const sum = [need ? `<span class="attention">${need} need${need === 1 ? "s" : ""} you</span>` : "", busy ? `${busy} busy` : ""]
-    .filter(Boolean).join(" · ");
+  const busy = rows.filter((r) => r.level === "working").length;
+  const sum = [needs.length ? `<span class="attention">${needs.length} need${needs.length === 1 ? "s" : ""} you</span>` : "",
+    busy ? `${busy} working` : ""].filter(Boolean).join(" · ");
   if (html === drawn && sum === summary.innerHTML) return;
   const focused = document.activeElement && document.activeElement.closest(".row");
   const focusKey = focused && focused.dataset.key;
@@ -167,23 +155,24 @@ function draw(now) {
 }
 
 function rowFor(key) {
-  if (!view) return null;
-  for (const h of view.hosts) for (const s of h.sessions) for (const r of s.rows) if (r.key === key) return r;
-  return null;
+  return view ? allRows().find((r) => r.key === key) : null;
 }
 
 async function go(key) {
   const r = rowFor(key);
   if (!r) return;
-  store.seen[key] = Date.now();
-  save();
   try {
-    await call("actions.submit", { action: { kind: { select_window: { window: r.window } } } });
-    if (r.pane !== undefined) await call("actions.submit", { action: { kind: { select_pane: { pane: r.pane } } } });
+    const answer = await ask("/go", { window: r.window, pane: r.pane });
+    if (answer.error) say("Could not go to " + r.name + ": " + answer.error);
   } catch (e) {
     say("Could not go to " + r.name + ": " + (e.message || e));
   }
   poll();
+}
+
+function redraw() {
+  drawn = "";
+  draw();
 }
 
 function togglePin(key) {
@@ -200,12 +189,6 @@ function movePin(key, by) {
   if (i < 0 || j < 0 || j >= store.pinned.length) return;
   [store.pinned[i], store.pinned[j]] = [store.pinned[j], store.pinned[i]];
   save();
-  redraw();
-}
-
-function redraw() {
-  drawn = "";
-  poll();
 }
 
 function closeMenu() {
@@ -226,7 +209,7 @@ function openMenu(key, x, y) {
   const at = store.pinned.indexOf(key);
   menu.innerHTML = `
     <button data-do="go">Go to ${esc(r.name)}</button>
-    <button data-do="pin">${r.pinned ? "Unpin" : "Pin to Top"}</button>
+    <button data-do="pin">${at >= 0 ? "Unpin" : "Pin"}</button>
     ${at > 0 ? `<button data-do="up">Move Up</button>` : ""}
     ${at >= 0 && at < store.pinned.length - 1 ? `<button data-do="down">Move Down</button>` : ""}
     <div class="colours" aria-label="Colour">${COLOURS.map((c, i) =>

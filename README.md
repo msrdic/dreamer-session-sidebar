@@ -1,24 +1,28 @@
 # Session Sidebar
 
 A [Dreamer](https://github.com/probablyrobot/dreamer) app: every host and
-every tmux window in a sidebar on the left. Each window has its own colour
-and says what it is doing. Click one to go there.
+every tmux window in a sidebar on the left. What needs you is listed first,
+everything else below it; each window has its own colour and says what it
+is doing. Click one to go there.
 
 ![The sidebar](docs/session-sidebar.png)
 
 | Indicator | Means |
 | --- | --- |
-| Blue, turning | **Working**: an agent or a program in the window is drawing |
-| Orange, beating | **Waiting for you**: an agent finished its turn or said something, or a program ended and left its shell (**finished**) |
-| Red, beating | **Asks permission**: an agent waits for your approval |
+| Red, beating | **Asks you** / **asks permission**: an agent shows a question, a form or a permission prompt. Listed under *Needs you* |
+| Orange, beating | **Done**: an agent finished its turn while you were elsewhere; **finished**: a program ended and left its shell. Listed under *Needs you* until you go there |
+| Blue, turning | **Working**: an agent is working, or a program is printing |
 | Hollow | Idle |
 
 The words beside each dot say the same thing, so the colours are never the
-only signal. A window stops asking for you once you have been in it.
+only signal.
 
+- **Needs you** comes first: agents asking, then finished work, the one
+  that has waited longest first. Then your **pinned** windows, then the rest
+  by host and session.
 - **Click** a window to go there; it also selects the pane that needs you.
-- **☆** pins a window to the top; **★** unpins it. The keyboard works
-  too: ↑/↓, Enter, and `p` to pin.
+- **☆** pins a window; **★** unpins it. The keyboard works too: ↑/↓,
+  Enter, and `p` to pin.
 - **Right-click** a window to pick its colour, move a pin up or down, or
   go back to the default colour.
 
@@ -49,34 +53,47 @@ To remove it, delete those lines: the pin's panes close.
 
 `session-sidebar/` is a Dreamer process app. A pinned app's page has no
 bridge to Dreamer (`window.dreamer`), so `sidebar.py` (standard-library
-Python) serves `web/` on `127.0.0.1:47631` and makes the page's calls as
-this app, under its grant: `tmux.topology`, `terminal.list`,
-`agents.notifications` and `hosts.list` to read, and `actions.submit` to
-select a window or pane, nothing else. It answers only requests addressed
-to `127.0.0.1:47631` that come from its own page.
+Python) does the work and serves `web/` on `127.0.0.1:47631`, with the
+state at `/state`. It answers only requests addressed to that address
+that come from its own page, and of Dreamer's actions only ever selects a
+window or a pane.
 
-- **Working** means a program other than the shell drew within the last
-  3 s (`quiet_ms` from `terminal.list`).
-- **Waiting for you** and **asks permission** come from Dreamer's agent
-  notifications. For Claude Code, write its hooks once:
-  `dream agents hooks --write ~/.claude/settings.json`.
-- **Finished** means a pane's program went back to its shell while you
-  were elsewhere.
+Twice a second it looks at every pane (`states.py`), the way
+[herdr](https://github.com/herdrdev/herdr) does:
+
+- **An agent's state comes from its screen** (`terminal.read`), not from
+  how recently it printed. Claude Code shows "esc to interrupt" under its
+  prompt box while it works, a menu with "enter to select · esc to cancel"
+  or "Do you want to proceed?" when it needs you, and its empty `❯` prompt
+  when it waits; its title starts with a spinner while it works. Codex shows
+  a timer with "esc to interrupt", or "Allow command?". Only the parts of
+  the screen where these appear are read, so words in your prompt or in the
+  output do not count.
+- **One read showing no work is not enough** to call a working agent
+  idle, unless the screen shows it waiting: it may be between steps.
+- **Seen.** When an agent's work ends, or a program exits, while its window
+  is not the one shown, it is *done* until you go there. Work that ends in
+  front of you is just idle.
+- **Other programs** are working while they print (within the last 3 s),
+  and *finished* when they exit back to the shell.
+- The window shows its most pressing pane: asks you, then done, then
+  working, then idle.
 
 ## Limits
 
 - **Hosts show their connection state only.** A web page cannot read a
   remote host's sessions: `hosts.call` answers in Protobuf.
 - **Seen means shown.** A window counts as seen while it is its session's
-  active window. With several Dreamer windows on several sessions, each
-  session's active window counts as seen.
+  active window, also when Dreamer is not in front. With several Dreamer
+  windows on several sessions, each session's active window counts as seen.
+- **Claude Code and Codex are read from their screens.** Other agents (pi,
+  opencode, gemini) are judged by their output, like any program.
 - **The colours are Tokyo Night's.** A page cannot read Dreamer's theme.
 
 ## Development
 
 ```sh
-node --test tests/model.test.mjs                        # what each window shows
-PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover tests   # what sidebar.py forwards
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover tests   # states and helpers
 dream app check session-sidebar && dream app test session-sidebar
 dream app install session-sidebar                       # after bumping version in app.toml
 ```
