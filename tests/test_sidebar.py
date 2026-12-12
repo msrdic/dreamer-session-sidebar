@@ -1,33 +1,26 @@
 """python3 -m unittest discover tests"""
+import json
 import os
 import sys
 import unittest
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "session-sidebar"))
 sys.dont_write_bytecode = True
-from sidebar import allowed  # noqa: E402
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "session-sidebar"))
+import sidebar  # noqa: E402
 
 
-def act(kind):
-    return {"action": {"kind": kind}}
+class Helpers(unittest.TestCase):
+    def test_window_key_survives_a_restart(self):
+        self.assertEqual(json.loads(sidebar.window_key("Mac", "orbz")), ["This machine", "Mac", "orbz"])
 
-
-class Allowed(unittest.TestCase):
-    def test_reads(self):
-        for m in ("tmux.topology", "terminal.list", "agents.notifications", "hosts.list"):
-            self.assertTrue(allowed(m, {}))
-
-    def test_selecting(self):
-        self.assertTrue(allowed("actions.submit", act({"select_window": {"window": 3}})))
-        self.assertTrue(allowed("actions.submit", act({"select_pane": {"pane": 3}})))
-
-    def test_nothing_else(self):
-        self.assertFalse(allowed("actions.submit", act({"kill_pane": {"pane": 3}})))
-        self.assertFalse(allowed("actions.submit", act({"send_input": {"pane": 3}})))
-        self.assertFalse(allowed("actions.submit", act({"select_pane": {}, "kill_pane": {}})))
-        self.assertFalse(allowed("actions.submit", {}))
-        self.assertFalse(allowed("terminal.input", {}))
-        self.assertFalse(allowed(None, {}))
+    def test_folder_is_the_active_panes_last_name(self):
+        terms = [
+            {"pane": 1, "command": "zsh", "cwd": "file://host/Users/u/code/my%20orbz"},
+            {"pane": 2, "command": "dreamer-termapp", "cwd": "file://host/elsewhere"},
+        ]
+        self.assertEqual(sidebar.folder_of(terms, 1), "my orbz")
+        self.assertEqual(sidebar.folder_of(terms, 2), "my orbz", "never an app pane's")
+        self.assertEqual(sidebar.folder_of([], 1), "")
 
 
 if __name__ == "__main__":

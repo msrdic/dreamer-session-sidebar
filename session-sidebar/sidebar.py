@@ -1,11 +1,12 @@
 """Session Sidebar: serves the sidebar page and answers its calls to Dreamer.
 
-A Dreamer process app (docs/app-protocol.md in Dreamer). A pinned app runs
-as one instance whose pages have no bridge (window.dreamer), so this
-program stands in for it: it serves web/ on the loopback address and
-forwards the page's calls to Dreamer as this app, under its grant. Only the
-methods the page needs are forwarded, and of the actions only selecting a
-window or a pane. Python's standard library only.
+A Dreamer process app (docs/app-protocol.md in Dreamer). It follows every
+pane twice a second: what runs there, and for an agent what its screen
+shows (states.py). It serves web/ on the loopback address, with the state
+of each window at /state; a click on the page goes to /go, which selects
+that window and pane. A pinned app's page has no bridge to Dreamer, so
+the page asks this program and nothing else. Python's standard library
+only.
 """
 
 import http.server
@@ -13,16 +14,28 @@ import json
 import os
 import sys
 import threading
+import time
+import tomllib
 import urllib.parse
 import urllib.request
+
+sys.dont_write_bytecode = True  # no cache files in the installed package
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 APP_ID = "msrdic.session-sidebar"
 PORT = 47631
 ORIGIN = "http://127.0.0.1:%d" % PORT
 HERE = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(HERE, "web")
-READS = {"tmux.topology", "terminal.list", "agents.notifications", "hosts.list"}
-SELECTS = {"select_window", "select_pane"}
+def app_version():
+    with open(os.path.join(HERE, "app.toml"), "rb") as f:
+        return tomllib.load(f).get("version", "0")
+
+
+VERSION = app_version()
+POLL_S = 0.5
+HOSTS_EVERY = 10  # polls between reads of the hosts
+LOCAL = "This machine"
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
          ".css": "text/css; charset=utf-8", ".json": "application/json"}
 
@@ -56,14 +69,100 @@ def call(method, params=None):
     return answer.get("result") or {}
 
 
-def allowed(method, params):
-    """Reads, and actions that only select: nothing that types, closes or creates."""
-    if method in READS:
-        return True
-    if method != "actions.submit":
-        return False
-    kind = ((params or {}).get("action") or {}).get("kind") or {}
-    return len(kind) == 1 and next(iter(kind)) in SELECTS
+# ---- Following the panes ---------------------------------------------------------------
+
+import states  # noqa: E402
+
+panes = {}  # pane id -> states.Pane
+latest = {"body": json.dumps({"error": "Starting…"}).encode()}
+hosts = {"list": [], "polls": 0}
+
+
+def window_key(session, window):
+    return json.dumps([LOCAL, session, window])
+
+
+def folder_of(terms, active_pane):
+    t = next((x for x in terms if x["pane"] == active_pane and not states.is_app_pane(x.get("command"))), None) \
+        or next((x for x in terms if not states.is_app_pane(x.get("command"))), None)
+    if not t or not t.get("cwd"):
+        return ""
+    path = urllib.parse.unquote(urllib.parse.urlparse(t["cwd"]).path)
+    return os.path.basename(path.rstrip("/")) or "/"
+
+
+def poll():
+    """One look at every pane; returns what the page shows."""
+    now = int(time.time() * 1000)
+    topology = call("tmux.topology")
+    terminals = call("terminal.list").get("terminals") or []
+    if hosts["polls"] % HOSTS_EVERY == 0:
+        try:
+            hosts["list"] = call("hosts.list").get("hosts") or []
+        except RuntimeError:
+            pass
+    hosts["polls"] += 1
+    sessions = [s for s in topology.get("sessions") or [] if not s.get("holding")]
+    shown = {s["active_window"] for s in sessions}
+    by_window = {}
+    for t in terminals:
+        by_window.setdefault(t["window"], []).append(t)
+        agent = states.agent_of(t.get("command"), t.get("title"))
+        screen = None
+        if agent in ("claude", "codex"):
+            try:
+                lines = [l.rstrip() for l in call("terminal.read", {"pane": t["pane"]}).get("lines") or []]
+                screen = states.screen_state(agent, lines, t.get("title") or "")
+            except RuntimeError:
+                pass
+        states.follow(panes.setdefault(t["pane"], states.Pane()), t, screen, t["window"] in shown, now)
+    for gone in set(panes) - {t["pane"] for t in terminals}:
+        del panes[gone]
+    windows = {w["id"]: w for w in topology.get("windows") or []}
+    local = {"name": LOCAL, "state": "live", "detail": "", "local": True, "sessions": []}
+    for s in sessions:
+        rows = []
+        for wid in s.get("windows") or []:
+            w = windows.get(wid)
+            if not w:
+                continue
+            terms = by_window.get(wid, [])
+            best, word, target, since = "idle", "", None, 0
+            for t in terms:
+                lv, why = states.describe(panes[t["pane"]])
+                if states.LEVELS[lv] > states.LEVELS[best]:
+                    best, word, target, since = lv, why, t["pane"], panes[t["pane"]].since
+            rows.append({
+                "key": window_key(s["name"], w["name"]), "window": wid, "index": w.get("index", 0),
+                "name": w["name"], "session": s["name"], "active": wid == s["active_window"],
+                "folder": folder_of(terms, w.get("active_pane")), "level": best, "why": word,
+                "pane": target, "since": since,
+            })
+        rows.sort(key=lambda r: r["index"])
+        local["sessions"].append({"name": s["name"], "rows": rows})
+    others = [{"name": h["name"], "state": h.get("state", ""), "detail": h.get("detail") or "",
+               "local": False, "sessions": []} for h in hosts["list"]]
+    return {"version": VERSION, "now": now, "hosts": [local] + others}
+
+
+def follower():
+    while True:
+        try:
+            body = poll()
+        except RuntimeError as e:
+            body = {"error": "Cannot read Dreamer: %s" % e}
+        latest["body"] = json.dumps(body, ensure_ascii=False).encode()
+        time.sleep(POLL_S)
+
+
+def go(window, pane):
+    """Show a window, and in it the pane that needs you."""
+    call("actions.submit", {"action": {"kind": {"select_window": {"window": window}}}})
+    if pane is not None:
+        call("actions.submit", {"action": {"kind": {"select_pane": {"pane": pane}}}})
+    for t, p in panes.items():
+        if t == pane:
+            p.seen = True
 
 
 # ---- The view: the page, or why there is none ----------------------------------------
@@ -76,7 +175,8 @@ def tree():
     if problem[0]:
         child = {"key": "problem", "type": "text", "text": problem[0]}
     else:
-        child = {"key": "page", "type": "web", "src": ORIGIN + "/"}
+        # The version in the address: a new install loads the new page.
+        child = {"key": "page", "type": "web", "src": "%s/?v=%s" % (ORIGIN, VERSION)}
     return {"title": "Sessions", "status": "",
             "root": {"key": "main", "type": "column", "children": [child]}}
 
@@ -106,9 +206,7 @@ class Page(http.server.BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def ours(self):
-        # Asked for by this address (no DNS rebinding), and, for calls,
-        # by this page: another site's request cannot set the header
-        # without a preflight, which is never answered.
+        # Asked for by this address: no DNS rebinding.
         return self.headers.get("Host") == "127.0.0.1:%d" % PORT
 
     def do_GET(self):
@@ -117,6 +215,10 @@ class Page(http.server.BaseHTTPRequestHandler):
         url = urllib.parse.urlparse(self.path)
         if url.path == "/health":
             return self.reply(200, json.dumps({"app": APP_ID}).encode(), "application/json")
+        if url.path == "/state":
+            if not self.asked_by_page():
+                return self.reply(403, b"not this page")
+            return self.reply(200, latest["body"], "application/json")
         rel = "index.html" if url.path in ("", "/") else url.path.lstrip("/")
         full = os.path.realpath(os.path.join(WEB, rel))
         if not full.startswith(os.path.realpath(WEB) + os.sep) or not os.path.isfile(full):
@@ -124,25 +226,30 @@ class Page(http.server.BaseHTTPRequestHandler):
         with open(full, "rb") as f:
             self.reply(200, f.read(), TYPES.get(os.path.splitext(full)[1], "application/octet-stream"))
 
+    def asked_by_page(self):
+        # Another site's request cannot set the header without a preflight,
+        # which is never answered.
+        return self.ours() and self.headers.get("X-Sidebar") == "1" \
+            and self.headers.get("Origin", ORIGIN) == ORIGIN
+
     def do_POST(self):
-        if not self.ours() or self.headers.get("X-Sidebar") != "1" \
-                or self.headers.get("Origin", ORIGIN) != ORIGIN:
+        if not self.asked_by_page():
             return self.reply(403, b"not this page")
-        if urllib.parse.urlparse(self.path).path != "/call":
+        if urllib.parse.urlparse(self.path).path != "/go":
             return self.reply(404, b"not found")
         try:
-            size = min(int(self.headers.get("Content-Length") or 0), 65536)
+            size = min(int(self.headers.get("Content-Length") or 0), 4096)
             asked = json.loads(self.rfile.read(size) or b"{}")
-            method, params = asked.get("method"), asked.get("params") or {}
+            window, pane = asked.get("window"), asked.get("pane")
+            if not isinstance(window, int) or not (pane is None or isinstance(pane, int)):
+                raise ValueError
         except ValueError:
-            return self.reply(400, b"not json")
-        if not allowed(method, params):
-            body = {"error": {"code": -32005, "message": "the sidebar does not call %s" % method}}
-            return self.reply(200, json.dumps(body).encode(), "application/json")
+            return self.reply(400, b"window and pane are numbers")
         try:
-            body = {"result": call(method, params)}
+            go(window, pane)
+            body = {"ok": True}
         except RuntimeError as e:
-            body = {"error": {"message": str(e)}}
+            body = {"error": str(e)}
         self.reply(200, json.dumps(body).encode(), "application/json")
 
 
@@ -161,7 +268,6 @@ def ours_on_port():
 
 def serve():
     """Serve the page, or say why it cannot be."""
-    import time
     while True:
         try:
             srv = Server(("127.0.0.1", PORT), Page)
@@ -189,6 +295,7 @@ def main():
     send({"type": "hello", "protocol": 1, "name": "session-sidebar"})
     publish(whole=True)
     threading.Thread(target=serve, daemon=True).start()
+    threading.Thread(target=follower, daemon=True).start()
     # Answers to calls go to whoever waits for them; the host asks for the
     # whole view again with resync.
     for line in sys.stdin:

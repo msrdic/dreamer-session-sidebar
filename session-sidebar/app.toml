@@ -1,21 +1,23 @@
 # Session Sidebar: every host and every tmux window, each with its own
-# colour and what it is doing: working, waiting for you, or done. Click
-# one to go there; pin the ones you use most to the top.
+# colour and what it is doing. What needs you (an agent asking, or work
+# that finished while you were elsewhere) is listed first. Click one to go
+# there; pin the ones you use most.
 #
 # Made to be pinned on the left of every window (see the README):
 #   pinned:
 #     - app: msrdic.session-sidebar
 #       side: left
-#       size: 22%
+#       size: 34
 schema_version = 2
 id = "msrdic.session-sidebar"
-version = "0.1.2"
+version = "0.2.1"
 title = "Sessions"
-# process: sidebar.py, which serves the page. tmux.topology: sessions
-# and windows. terminal.list: each pane's program and how long it has
-# been quiet. agents.notifications: an agent waiting for you. hosts.list:
-# the hosts and their state. actions.submit: go to the window you click.
-capabilities = ["process", "tmux.topology", "terminal.list", "agents.notifications", "hosts.list", "actions.submit"]
+# process: sidebar.py, which follows the panes and serves the page.
+# tmux.topology: sessions and windows. terminal.list: what runs in each
+# pane and when it last printed. terminal.read: an agent's screen, which
+# says whether it works, waits, or asks you something. hosts.list: the
+# hosts and their state. actions.submit: go to the window you click.
+capabilities = ["process", "tmux.topology", "terminal.list", "terminal.read", "hosts.list", "actions.submit"]
 # It lists and selects windows other than its own.
 all_panes = true
 
@@ -24,7 +26,7 @@ description = "Hosts and sessions in a sidebar, with activity and attention indi
 repository = "https://github.com/msrdic/dreamer-session-sidebar"
 
 # A pinned app's page has no bridge to Dreamer, so sidebar.py serves
-# web/index.html on the loopback address and makes the page's calls.
+# web/index.html on the loopback address, with the state it worked out.
 [process]
 command = ["python3", "sidebar.py"]
 
