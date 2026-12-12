@@ -78,6 +78,10 @@ Twice a second it looks at every pane (`states.py`), the way
   and *finished* when they exit back to the shell.
 - The window shows its most pressing pane: asks you, then done, then
   working, then idle.
+- **The folder** under a window's name is the one its active pane's program
+  reports to Dreamer. Claude Code reports none, and Dreamer forgets folders
+  when it restarts, so without one the sidebar asks the system for the
+  folder of the pane's process (`lsof`, at most every 10 s a pane).
 
 ## Limits
 

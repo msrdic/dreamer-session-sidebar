@@ -12,6 +12,7 @@ only.
 import http.server
 import json
 import os
+import subprocess
 import sys
 import threading
 import time
@@ -82,12 +83,47 @@ def window_key(session, window):
     return json.dumps([LOCAL, session, window])
 
 
-def folder_of(terms, active_pane):
+FOLDER_TTL_S = 10
+
+
+def folder_of_process(pid, cache={}):
+    """The folder a process works in, from the system: for a pane whose
+    program never said where it is (Claude Code), which Dreamer then does
+    not know after it restarts. A path, or None."""
+    if not pid:
+        return None
+    hit = cache.get(pid)
+    if hit and time.time() - hit[1] < FOLDER_TTL_S:
+        return hit[0]
+    folder = None
+    try:
+        folder = os.readlink("/proc/%d/cwd" % pid)  # Linux
+    except OSError:
+        try:
+            r = subprocess.run(["lsof", "-a", "-d", "cwd", "-p", str(pid), "-Fn"],
+                               capture_output=True, timeout=3)
+            folder = next((l[1:] for l in r.stdout.decode("utf-8", "replace").splitlines()
+                           if l.startswith("n")), None)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    cache[pid] = (folder, time.time())
+    return folder
+
+
+def folder_of(terms, active_pane, pids=None):
+    """The last name of the folder of the window's active pane, or of its
+    first pane that is not an app. Dreamer's folder for the pane, else the
+    folder of the pane's process (pids: pane -> process id)."""
     t = next((x for x in terms if x["pane"] == active_pane and not states.is_app_pane(x.get("command"))), None) \
         or next((x for x in terms if not states.is_app_pane(x.get("command"))), None)
-    if not t or not t.get("cwd"):
+    if not t:
         return ""
-    path = urllib.parse.unquote(urllib.parse.urlparse(t["cwd"]).path)
+    if t.get("cwd"):
+        path = urllib.parse.unquote(urllib.parse.urlparse(t["cwd"]).path)
+    else:
+        path = folder_of_process((pids or {}).get(t["pane"]))
+        if not path:
+            return ""
     return os.path.basename(path.rstrip("/")) or "/"
 
 
@@ -119,6 +155,7 @@ def poll():
     for gone in set(panes) - {t["pane"] for t in terminals}:
         del panes[gone]
     windows = {w["id"]: w for w in topology.get("windows") or []}
+    pids = {p["id"]: p.get("pid") for p in topology.get("panes") or []}
     local = {"name": LOCAL, "state": "live", "detail": "", "local": True, "sessions": []}
     for s in sessions:
         rows = []
@@ -135,7 +172,7 @@ def poll():
             rows.append({
                 "key": window_key(s["name"], w["name"]), "window": wid, "index": w.get("index", 0),
                 "name": w["name"], "session": s["name"], "active": wid == s["active_window"],
-                "folder": folder_of(terms, w.get("active_pane")), "level": best, "why": word,
+                "folder": folder_of(terms, w.get("active_pane"), pids), "level": best, "why": word,
                 "pane": target, "since": since,
             })
         rows.sort(key=lambda r: r["index"])
