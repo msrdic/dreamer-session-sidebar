@@ -69,6 +69,30 @@ class Claude(unittest.TestCase):
         lines = claude_screen(RULE, "❯ explain esc to interrupt and enter to select", RULE, STATUS)
         self.assertEqual(self.state(lines), IDLE)
 
+    def test_waiting_for_its_agents_is_working(self):
+        lines = claude_screen(
+            "⏺ 3 background agents launched (↓ to manage)", "",
+            "✻ Waiting for 3 background agents to finish", "", RULE, "❯ ", RULE, STATUS)
+        self.assertEqual(states.claude(lines, "✳ Orbz")[:2], (WORKING, "waits for its agents"))
+
+    def test_the_agents_line_counts_only_right_above_the_prompt(self):
+        lines = claude_screen(
+            "✻ Waiting for 1 background agent to finish", "⏺ All three finished.", "",
+            RULE, "❯ ", RULE, STATUS)
+        self.assertEqual(self.state(lines), IDLE)
+        typed = claude_screen(RULE, "❯ ✻ Waiting for 2 background agents to finish", RULE)
+        self.assertEqual(self.state(typed), IDLE)
+
+    def test_a_running_mcp_task_is_working(self):
+        lines = claude_screen(
+            "✻ Cooked for 2m 3s · 1 MCP task still running", "", RULE, "❯ ", RULE, STATUS)
+        self.assertEqual(states.claude(lines, "✳ Orbz")[:2], (WORKING, "MCP task running"))
+        wrapped = claude_screen(
+            "✻ Cooked for 2m 3s · 2 MCP", "  tasks still running", "", RULE, "❯ ", RULE)
+        self.assertEqual(self.state(wrapped), WORKING)
+        typed = claude_screen(RULE, "❯ · 1 MCP task still running", RULE)
+        self.assertEqual(self.state(typed), IDLE)
+
     def test_a_rule_with_the_session_name_is_a_rule(self):
         self.assertTrue(states.is_rule("──────── orbz ──"))
         self.assertFalse(states.is_rule("─ a dash"))

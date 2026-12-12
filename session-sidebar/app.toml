@@ -10,7 +10,7 @@
 #       size: 34
 schema_version = 2
 id = "msrdic.session-sidebar"
-version = "0.2.1"
+version = "0.2.2"
 title = "Sessions"
 # process: sidebar.py, which follows the panes and serves the page.
 # tmux.topology: sessions and windows. terminal.list: what runs in each

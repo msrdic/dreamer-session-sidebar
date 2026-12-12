@@ -30,6 +30,11 @@ CLAUDE_ACTIVITY = re.compile(r"^[*·✢✳✶✻✽]\s+\S.*…(\s+\(\d+[smh]|\s*
 CHOICE = re.compile(r"^\s*❯?\s*(\d\.\s*)?(yes|no)\b", re.I)
 # Codex's spinner in its title, and its working timer: "(12s • esc to interrupt)".
 CODEX_BUSY_TITLE = re.compile(r"(^| )[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]( |$)")
+# While its helpers work, Claude's main line above the prompt box reads
+# "✻ Waiting for 2 background agents to finish", without the trailing "…".
+CLAUDE_HELPERS = re.compile(r"^\s*[*·✢✶✻✽]\s+Waiting for [1-9]\d* background agents? to finish\s*$")
+# An activity summary that ends "· 1 MCP task still running" (it can wrap).
+CLAUDE_MCP_TASK = re.compile(r"·\s+[1-9]\d*\s+MCP\s+tasks?\s+still\s+running\s*$")
 CODEX_TIMER = re.compile(r"\((\d+[hm] )*\d+s( • [^)]*to interrupt)?\)")
 
 
@@ -88,6 +93,35 @@ def prompt_box(lines):
     return lines[rules[-2] + 1:rules[-1]]
 
 
+def above_prompt_box(lines):
+    """The last line that is not empty above Claude's prompt box."""
+    rules = [i for i, l in enumerate(lines) if is_rule(l)]
+    if len(rules) < 2:
+        return None
+    before = last_lines(lines[:rules[-2]], 1)
+    return before[0] if before else None
+
+
+def mcp_task_running(lines):
+    """An activity summary saying an MCP task still runs. The summary starts
+    at column 0 and its wrapped lines are indented, so text typed into the
+    prompt cannot pass for one."""
+    recent = last_lines(lines, 12)
+    if any(w in text(recent) for w in ("esc to cancel", "do you want to proceed?")):
+        return False
+    for i, l in enumerate(recent):
+        if not re.match(r"^[*·✢✶✻✽][ \t]+\S", l):
+            continue
+        summary = l
+        for more in recent[i + 1:i + 4]:
+            if not more[:1].isspace():
+                break
+            summary += " " + more.strip()
+        if CLAUDE_MCP_TASK.search(summary):
+            return True
+    return False
+
+
 def text(lines):
     return "\n".join(lines).lower()
 
@@ -106,6 +140,11 @@ def claude(lines, title):
     # The footer under the prompt box says how to interrupt it while it works.
     if "esc to interrupt" in below or any(CLAUDE_ACTIVITY.match(l) for l in last_lines(lines, 12)):
         return WORKING, "working", True
+    above = above_prompt_box(lines)
+    if above and CLAUDE_HELPERS.match(above):
+        return WORKING, "waits for its agents", True
+    if mcp_task_running(lines):
+        return WORKING, "MCP task running", True
     box = prompt_box(lines)
     if any(l.lstrip().startswith("❯") for l in box) and "enter to select" not in text(box):
         return IDLE, "", True
