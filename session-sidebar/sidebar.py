@@ -70,6 +70,75 @@ def call(method, params=None):
     return answer.get("result") or {}
 
 
+# ---- What you chose: pins and colours ------------------------------------------------
+# Kept here, not in the page: every window shows its own copy of the page,
+# and each must show the same pins. In the app's settings folder, which
+# Dreamer saves with the rest of your setup.
+
+PREFS = os.path.join(os.environ.get("DREAMER_APP_SETTINGS") or HERE, "prefs.json")
+prefs_lock = threading.Lock()
+
+
+def load_prefs(path=None):
+    try:
+        with open(path or PREFS) as f:
+            p = json.load(f)
+        return {"pinned": [k for k in p.get("pinned") or [] if isinstance(k, str)],
+                "colours": {k: v for k, v in (p.get("colours") or {}).items()
+                            if isinstance(k, str) and isinstance(v, int)}}
+    except (OSError, ValueError, AttributeError):
+        return {"pinned": [], "colours": {}}
+
+
+def change_prefs(p, asked):
+    """Apply one change the page asks for to prefs p, in place:
+    pin, unpin, up, down (a pin's place), colour (a number, or null for
+    the default), import (pins and colours a page kept before)."""
+    op, key = asked.get("op"), asked.get("key")
+    if op == "import":
+        for k in asked.get("pinned") or []:
+            if isinstance(k, str) and k not in p["pinned"]:
+                p["pinned"].append(k)
+        for k, v in (asked.get("colours") or {}).items():
+            if isinstance(k, str) and isinstance(v, int):
+                p["colours"].setdefault(k, v)
+        return p
+    if not isinstance(key, str) or len(key) > 1000:
+        raise ValueError("a key is a string")
+    pins = p["pinned"]
+    if op == "pin" and key not in pins:
+        pins.append(key)
+    elif op == "unpin" and key in pins:
+        pins.remove(key)
+    elif op in ("up", "down") and key in pins:
+        i = pins.index(key)
+        j = i + (-1 if op == "up" else 1)
+        if 0 <= j < len(pins):
+            pins[i], pins[j] = pins[j], pins[i]
+    elif op == "colour":
+        c = asked.get("colour")
+        if c is None:
+            p["colours"].pop(key, None)
+        elif isinstance(c, int) and 0 <= c < 64:
+            p["colours"][key] = c
+        else:
+            raise ValueError("a colour is a number")
+    elif op not in ("pin", "unpin", "up", "down"):
+        raise ValueError("unknown op")
+    return p
+
+
+prefs = load_prefs()
+
+
+def save_prefs():
+    os.makedirs(os.path.dirname(PREFS), exist_ok=True)
+    tmp = PREFS + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(prefs, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, PREFS)
+
+
 # ---- Following the panes ---------------------------------------------------------------
 
 import states  # noqa: E402
@@ -285,7 +354,12 @@ class Page(http.server.BaseHTTPRequestHandler):
         if url.path == "/state":
             if not self.asked_by_page():
                 return self.reply(403, b"not this page")
-            return self.reply(200, latest["body"], "application/json")
+            with prefs_lock:
+                mine = json.dumps(prefs, ensure_ascii=False).encode()
+            # The state and what you chose, in one answer: {"...", "prefs": {...}}
+            body = latest["body"]
+            body = body[:-1] + b', "prefs": ' + mine + b"}" if body.endswith(b"}") else body
+            return self.reply(200, body, "application/json")
         rel = "index.html" if url.path in ("", "/") else url.path.lstrip("/")
         full = os.path.realpath(os.path.join(WEB, rel))
         if not full.startswith(os.path.realpath(WEB) + os.sep) or not os.path.isfile(full):
@@ -302,7 +376,19 @@ class Page(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         if not self.asked_by_page():
             return self.reply(403, b"not this page")
-        if urllib.parse.urlparse(self.path).path != "/go":
+        path = urllib.parse.urlparse(self.path).path
+        if path == "/prefs":
+            try:
+                size = min(int(self.headers.get("Content-Length") or 0), 256 * 1024)
+                asked = json.loads(self.rfile.read(size) or b"{}")
+                with prefs_lock:
+                    change_prefs(prefs, asked)
+                    save_prefs()
+                    mine = json.dumps(prefs, ensure_ascii=False).encode()
+            except (ValueError, AttributeError, OSError) as e:
+                return self.reply(400, str(e).encode())
+            return self.reply(200, mine, "application/json")
+        if path != "/go":
             return self.reply(404, b"not found")
         try:
             size = min(int(self.headers.get("Content-Length") or 0), 4096)
