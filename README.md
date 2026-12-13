@@ -49,6 +49,23 @@ pinned:
 
 To remove it, delete those lines: the pin's panes close.
 
+**After an update that asks for more** (a new entry in `capabilities`),
+start the pin anew: Dreamer starts a pinned app's instance again with the
+grant it was first given, so a new method is refused ("not in this
+connection's grant") until then.
+
+```sh
+dream app stop pin.msrdic-session-sidebar
+for w in $(tmux list-windows -a -F '#{window_id}'); do
+  dream pin show msrdic-session-sidebar --window $w
+done
+```
+
+**Why a window says what it says**: every change of a window's state is
+logged with the screen behind it, in
+`~/.config/dreamer/app-settings/msrdic.session-sidebar/changes.jsonl` (at
+most 1 MB).
+
 ## How it works
 
 `session-sidebar/` is a Dreamer process app. A pinned app's page has no
