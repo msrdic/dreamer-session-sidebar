@@ -52,6 +52,15 @@ pinned:
 
 To remove it, delete those lines: the pin's panes close.
 
+**Its column.** The sidebar keeps itself 34 columns wide in every window,
+also after the window is resized (Dreamer stops doing that for a pin you
+moved). Another pin on the left, such as the
+[Agent Relay](https://github.com/msrdic/dreamer-agent-relay), is moved below
+it, 12 rows high, in new windows too. A zoomed window, a window too small,
+and a sidebar you moved away from the left edge are left alone. To change
+the sizes, change `SIDEBAR_COLUMNS` and `BELOW_ROWS` in `layout.py`: a
+sidebar you resize by hand is put back.
+
 **After an update that asks for more** (a new entry in `capabilities`),
 start the pin anew: Dreamer starts a pinned app's instance again with the
 grant it was first given, so a new method is refused ("not in this
