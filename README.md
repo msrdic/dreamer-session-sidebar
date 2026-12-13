@@ -19,15 +19,18 @@ only signal.
 
 - **Needs you** comes first: agents asking, then finished work, the one
   that has waited longest first. Then your **pinned** windows, then the rest
-  by host and session.
+  by host and session. A pinned window that needs you is under Needs you
+  (still with its ★) until you have seen it, then back under Pinned.
 - **Click** a window to go there; it also selects the pane that needs you.
 - **☆** pins a window; **★** unpins it. The keyboard works too: ↑/↓,
   Enter, and `p` to pin.
 - **Right-click** a window to pick its colour, move a pin up or down, or
   go back to the default colour.
 
-Pins and colours are kept in the app's own browser storage, so they
-survive restarts. A window is known by its session's and its own name.
+Pins and colours are kept by the app's program, in
+`~/.config/dreamer/app-settings/msrdic.session-sidebar/prefs.json`, so every
+window's sidebar shows the same ones, and they survive restarts. A window
+is known by its session's and its own name: renaming a window unpins it.
 
 ## Install
 

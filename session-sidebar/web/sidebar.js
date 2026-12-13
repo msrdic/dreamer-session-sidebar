@@ -1,6 +1,7 @@
 // The sidebar: draws the state sidebar.py works out (GET /state) and
 // asks it to go to a window (POST /go). What you choose, pins and
-// colours, is kept in this app's own storage.
+// colours, sidebar.py keeps (POST /prefs): every window shows its own
+// copy of this page, and all of them show the same pins.
 
 const POLL_MS = 700;
 
@@ -11,22 +12,39 @@ const list = document.getElementById("list");
 const problem = document.getElementById("problem");
 const summary = document.getElementById("summary");
 
-const store = load();
+const store = { pinned: [], colours: {} };  // as sidebar.py last said
 let view = null;
 let drawn = "";
 let menu = null;
 
-function load() {
-  try {
-    const s = JSON.parse(localStorage.getItem("sidebar") || "{}");
-    return { pinned: s.pinned || [], colours: s.colours || {} };
-  } catch {
-    return { pinned: [], colours: {} };
-  }
+function take(prefs) {
+  if (!prefs) return;
+  store.pinned = prefs.pinned || [];
+  store.colours = prefs.colours || {};
 }
 
-function save() {
-  localStorage.setItem("sidebar", JSON.stringify({ pinned: store.pinned, colours: store.colours }));
+/** One change of pins or colours, kept by sidebar.py; then drawn. */
+async function change(asked) {
+  try {
+    take(await ask("/prefs", asked));
+  } catch (e) {
+    say("Cannot keep that: " + (e.message || e));
+  }
+  redraw();
+}
+
+/** Pins and colours this page kept in its own storage before sidebar.py
+ * kept them: handed over once, then dropped here. */
+async function handOver() {
+  let old = null;
+  try {
+    old = JSON.parse(localStorage.getItem("sidebar") || "null");
+  } catch {}
+  if (!old) return;
+  try {
+    take(await ask("/prefs", { op: "import", pinned: old.pinned || [], colours: old.colours || {} }));
+    localStorage.removeItem("sidebar");
+  } catch {}
 }
 
 async function ask(path, body) {
@@ -59,6 +77,7 @@ async function poll() {
       say(s.error);
       return;
     }
+    take(s.prefs);
     view = s;
     say("");
     draw();
@@ -184,19 +203,11 @@ function redraw() {
 }
 
 function togglePin(key) {
-  const i = store.pinned.indexOf(key);
-  if (i >= 0) store.pinned.splice(i, 1);
-  else store.pinned.push(key);
-  save();
-  redraw();
+  change({ op: store.pinned.includes(key) ? "unpin" : "pin", key });
 }
 
 function movePin(key, by) {
-  const i = store.pinned.indexOf(key);
-  const j = i + by;
-  if (i < 0 || j < 0 || j >= store.pinned.length) return;
-  [store.pinned[i], store.pinned[j]] = [store.pinned[j], store.pinned[i]];
-  save();
+  change({ op: by < 0 ? "up" : "down", key });
 }
 
 function closeMenu() {
@@ -231,13 +242,12 @@ function openMenu(key, x, y) {
     const b = e.target.closest("button");
     if (!b) return;
     e.stopPropagation();
-    if (b.dataset.colour !== undefined) store.colours[key] = Number(b.dataset.colour);
-    else if (b.dataset.do === "reset") delete store.colours[key];
+    if (b.dataset.colour !== undefined) change({ op: "colour", key, colour: Number(b.dataset.colour) });
+    else if (b.dataset.do === "reset") change({ op: "colour", key, colour: null });
     else if (b.dataset.do === "pin") togglePin(key);
     else if (b.dataset.do === "up") movePin(key, -1);
     else if (b.dataset.do === "down") movePin(key, 1);
     else if (b.dataset.do === "go") go(key);
-    save();
     closeMenu();
   });
 }
@@ -281,5 +291,5 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
-poll();
+handOver().then(poll);
 setInterval(poll, POLL_MS);

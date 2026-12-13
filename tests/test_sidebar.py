@@ -29,5 +29,53 @@ class Helpers(unittest.TestCase):
         self.assertEqual(sidebar.folder_of(terms, 7), "", "no process id, no folder")
 
 
+
+class Prefs(unittest.TestCase):
+    def fresh(self):
+        return {"pinned": [], "colours": {}}
+
+    def test_pin_unpin_and_order(self):
+        p = self.fresh()
+        for k in ("a", "b", "c"):
+            sidebar.change_prefs(p, {"op": "pin", "key": k})
+        sidebar.change_prefs(p, {"op": "pin", "key": "a"})
+        self.assertEqual(p["pinned"], ["a", "b", "c"], "pinning twice keeps one")
+        sidebar.change_prefs(p, {"op": "up", "key": "c"})
+        self.assertEqual(p["pinned"], ["a", "c", "b"])
+        sidebar.change_prefs(p, {"op": "up", "key": "a"})
+        self.assertEqual(p["pinned"], ["a", "c", "b"], "the first stays first")
+        sidebar.change_prefs(p, {"op": "unpin", "key": "c"})
+        self.assertEqual(p["pinned"], ["a", "b"])
+
+    def test_colours(self):
+        p = self.fresh()
+        sidebar.change_prefs(p, {"op": "colour", "key": "a", "colour": 3})
+        self.assertEqual(p["colours"], {"a": 3})
+        sidebar.change_prefs(p, {"op": "colour", "key": "a", "colour": None})
+        self.assertEqual(p["colours"], {})
+        with self.assertRaises(ValueError):
+            sidebar.change_prefs(p, {"op": "colour", "key": "a", "colour": "red"})
+
+    def test_import_adds_what_a_page_kept(self):
+        p = {"pinned": ["a"], "colours": {"a": 1}}
+        sidebar.change_prefs(p, {"op": "import", "pinned": ["b", "a"], "colours": {"a": 5, "b": 2}})
+        self.assertEqual(p, {"pinned": ["a", "b"], "colours": {"a": 1, "b": 2}})
+
+    def test_nonsense_is_refused(self):
+        with self.assertRaises(ValueError):
+            sidebar.change_prefs(self.fresh(), {"op": "pin", "key": 7})
+        with self.assertRaises(ValueError):
+            sidebar.change_prefs(self.fresh(), {"op": "explode", "key": "a"})
+
+    def test_saved_prefs_load_back(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "prefs.json")
+            self.assertEqual(sidebar.load_prefs(path), self.fresh())
+            with open(path, "w") as f:
+                json.dump({"pinned": ["a", 3], "colours": {"a": 2, "b": "x"}}, f)
+            self.assertEqual(sidebar.load_prefs(path), {"pinned": ["a"], "colours": {"a": 2}})
+
+
 if __name__ == "__main__":
     unittest.main()
