@@ -141,6 +141,7 @@ def save_prefs():
 
 # ---- Following the panes ---------------------------------------------------------------
 
+import layout  # noqa: E402
 import states  # noqa: E402
 
 panes = {}  # pane id -> states.Pane
@@ -222,10 +223,68 @@ def note_change(t, was, now_is, active, lines, agent=None, problem=None):
         pass
 
 
+# When each pane was last changed: a change waits LAYOUT_WAIT_S for tmux to
+# settle, so the sidebar never fights a resize in progress.
+LAYOUT_WAIT_S = 3.0
+laid_out = {}
+
+
+tmux_found = {}
+
+
+def tmux(known_pane):
+    """The tmux command for Dreamer's server: the one that knows pane
+    known_pane. Dreamer runs tmux on a socket of its own (-L dreamer), and
+    this program, started by the daemon, is in no tmux pane."""
+    if "argv" in tmux_found:
+        return tmux_found["argv"]
+    base = os.path.join(os.environ.get("TMUX_TMPDIR") or "/tmp", "tmux-%d" % os.getuid())
+    for argv in (["tmux", "-S", os.path.join(base, "dreamer")], ["tmux"]):
+        try:
+            r = subprocess.run(argv + ["display", "-p", "-t", "%%%d" % known_pane, "#{pane_id}"],
+                               capture_output=True, text=True, timeout=5)
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        if r.returncode == 0 and r.stdout.strip() == "%%%d" % known_pane:
+            tmux_found["argv"] = argv
+            return argv
+    return None
+
+
+def keep_layout(topology):
+    """Keep the sidebar's column (layout.py): stack another left pin below
+    it, and put sizes back."""
+    now = time.time()
+    for fix in layout.fixes(topology):
+        pane = fix[1]
+        if now - laid_out.get(pane, 0) < LAYOUT_WAIT_S:
+            continue
+        laid_out[pane] = now
+        try:
+            if fix[0] == "stack":
+                # No Dreamer action puts a pane below another: tmux does it.
+                argv = tmux(fix[2])
+                if not argv:
+                    continue
+                subprocess.run(argv + ["join-pane", "-d", "-v", "-l", str(layout.BELOW_ROWS),
+                                "-s", "%%%d" % pane, "-t", "%%%d" % fix[2]],
+                               capture_output=True, timeout=5)
+            else:
+                size = {"pane": pane}
+                if fix[2] is not None:
+                    size["width"] = fix[2]
+                if fix[3] is not None:
+                    size["height"] = fix[3]
+                call("actions.submit", {"action": {"kind": {"resize_pane": size}}})
+        except (RuntimeError, OSError, subprocess.TimeoutExpired):
+            pass
+
+
 def poll():
     """One look at every pane; returns what the page shows."""
     now = int(time.time() * 1000)
     topology = call("tmux.topology")
+    keep_layout(topology)
     terminals = call("terminal.list").get("terminals") or []
     if hosts["polls"] % HOSTS_EVERY == 0:
         try:
