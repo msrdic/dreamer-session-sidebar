@@ -127,6 +127,32 @@ def folder_of(terms, active_pane, pids=None):
     return os.path.basename(path.rstrip("/")) or "/"
 
 
+# Every change of a pane's level, with what its screen showed: to see why a
+# window said what it said. Kept small: the newest half when it grows.
+LOG = os.path.join(os.environ.get("DREAMER_APP_SETTINGS") or HERE, "changes.jsonl")
+LOG_MAX = 1 << 20
+
+
+def note_change(t, was, now_is, active, lines, agent=None, problem=None):
+    entry = {"at": time.strftime("%Y-%m-%d %H:%M:%S"), "pane": t["pane"], "window": t.get("window_name"),
+             "from": was[0], "to": now_is[0], "why": now_is[1], "in_front": active,
+             "title": t.get("title"), "quiet_ms": t.get("quiet_ms"),
+             "command": t.get("command"), "agent": agent, "read_problem": problem,
+             "screen": [l for l in lines if l.strip()][-10:]}
+    try:
+        os.makedirs(os.path.dirname(LOG), exist_ok=True)
+        if os.path.exists(LOG) and os.path.getsize(LOG) > LOG_MAX:
+            with open(LOG, "rb") as f:
+                f.seek(-LOG_MAX // 2, os.SEEK_END)
+                keep = f.read().split(b"\n", 1)[-1]
+            with open(LOG, "wb") as f:
+                f.write(keep)
+        with open(LOG, "a") as f:
+            f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    except OSError:
+        pass
+
+
 def poll():
     """One look at every pane; returns what the page shows."""
     now = int(time.time() * 1000)
@@ -144,14 +170,18 @@ def poll():
     for t in terminals:
         by_window.setdefault(t["window"], []).append(t)
         agent = states.agent_of(t.get("command"), t.get("title"))
-        screen = None
+        screen, lines, problem = None, [], None
         if agent in ("claude", "codex"):
             try:
                 lines = [l.rstrip() for l in call("terminal.read", {"pane": t["pane"]}).get("lines") or []]
                 screen = states.screen_state(agent, lines, t.get("title") or "")
-            except RuntimeError:
-                pass
-        states.follow(panes.setdefault(t["pane"], states.Pane()), t, screen, t["window"] in shown, now)
+            except RuntimeError as e:
+                problem = str(e)
+        p = panes.setdefault(t["pane"], states.Pane())
+        was = states.describe(p)
+        states.follow(p, t, screen, t["window"] in shown, now)
+        if states.describe(p) != was:
+            note_change(t, was, states.describe(p), t["window"] in shown, lines, agent, problem)
     for gone in set(panes) - {t["pane"] for t in terminals}:
         del panes[gone]
     windows = {w["id"]: w for w in topology.get("windows") or []}
