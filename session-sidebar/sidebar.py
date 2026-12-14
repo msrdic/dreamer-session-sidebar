@@ -314,6 +314,7 @@ def poll():
         del panes[gone]
     windows = {w["id"]: w for w in topology.get("windows") or []}
     pids = {p["id"]: p.get("pid") for p in topology.get("panes") or []}
+    areas = {p["id"]: (p.get("width") or 0) * (p.get("height") or 0) for p in topology.get("panes") or []}
     local = {"name": LOCAL, "state": "live", "detail": "", "local": True, "sessions": []}
     for s in sessions:
         rows = []
@@ -332,6 +333,8 @@ def poll():
                 "name": w["name"], "session": s["name"], "active": wid == s["active_window"],
                 "folder": folder_of(terms, w.get("active_pane"), pids), "level": best, "why": word,
                 "pane": target, "since": since,
+                # where a click puts the keys: the pane that needs you, else the window's own work
+                "focus": target if target is not None else focus_pane(terms, w.get("active_pane"), areas),
             })
         rows.sort(key=lambda r: r["index"])
         local["sessions"].append({"name": s["name"], "rows": rows})
@@ -348,6 +351,20 @@ def follower():
             body = {"error": "Cannot read Dreamer: %s" % e}
         latest["body"] = json.dumps(body, ensure_ascii=False).encode()
         time.sleep(POLL_S)
+
+
+def focus_pane(terms, active_pane, areas):
+    """The pane a click on a window's row gives the keys to, when no pane in it
+    needs you: the window's active pane unless it is an app (this sidebar, a
+    viewer), else its agent, else its largest terminal. None if it has none."""
+    usable = [t for t in terms if not states.is_app_pane(t.get("command"))]
+    if not usable:
+        return None
+    active = next((t for t in usable if t["pane"] == active_pane), None)
+    if active:
+        return active["pane"]
+    agents = [t for t in usable if states.agent_of(t.get("command"), t.get("title"))]
+    return max(agents or usable, key=lambda t: areas.get(t["pane"], 0))["pane"]
 
 
 def go(window, pane):

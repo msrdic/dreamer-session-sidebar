@@ -21,7 +21,9 @@ only signal.
   that has waited longest first. Then your **pinned** windows, then the rest
   by host and session. A pinned window that needs you is under Needs you
   (still with its ★) until you have seen it, then back under Pinned.
-- **Click** a window to go there; it also selects the pane that needs you.
+- **Click** a window to go there, ready to type: the keys go to the pane
+  that needs you, else to the window's active pane, or its agent when the
+  active pane is an app (this sidebar, a viewer).
 - **☆** pins a window; **★** unpins it. The keyboard works too: ↑/↓,
   Enter, and `p` to pin.
 - **Right-click** a window to pick its colour, move a pin up or down, or

@@ -189,7 +189,7 @@ async function go(key) {
   const r = rowFor(key);
   if (!r) return;
   try {
-    const answer = await ask("/go", { window: r.window, pane: r.pane });
+    const answer = await ask("/go", { window: r.window, pane: r.focus ?? r.pane });
     if (answer.error) say("Could not go to " + r.name + ": " + answer.error);
   } catch (e) {
     say("Could not go to " + r.name + ": " + (e.message || e));
