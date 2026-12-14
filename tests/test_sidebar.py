@@ -30,6 +30,25 @@ class Helpers(unittest.TestCase):
 
 
 
+class Focus(unittest.TestCase):
+    TERMS = [{"pane": 1, "command": "dreamer-termapp", "title": ""},
+             {"pane": 2, "command": "zsh", "title": ""},
+             {"pane": 3, "command": "2.1.346", "title": "✳ Slicer"}]
+    AREAS = {1: 34 * 50, 2: 175 * 63, 3: 100 * 63}
+
+    def test_the_sidebar_being_active_gives_the_keys_to_the_agent(self):
+        self.assertEqual(sidebar.focus_pane(self.TERMS, 1, self.AREAS), 3)
+
+    def test_an_active_terminal_keeps_them(self):
+        self.assertEqual(sidebar.focus_pane(self.TERMS, 2, self.AREAS), 2)
+
+    def test_with_no_agent_the_largest_terminal(self):
+        self.assertEqual(sidebar.focus_pane(self.TERMS[:2], 1, self.AREAS), 2)
+
+    def test_a_window_of_apps_only_has_none(self):
+        self.assertIsNone(sidebar.focus_pane(self.TERMS[:1], 1, self.AREAS))
+
+
 class Prefs(unittest.TestCase):
     def fresh(self):
         return {"pinned": [], "colours": {}}
