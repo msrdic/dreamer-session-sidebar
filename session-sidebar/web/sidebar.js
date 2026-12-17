@@ -5,8 +5,30 @@
 
 const POLL_MS = 700;
 
-// Tokyo Night's accents, for telling windows apart.
-const COLOURS = ["#7aa2f7", "#7dcfff", "#9ece6a", "#bb9af7", "#ff9e64", "#f7768e", "#e0af68", "#1abc9c"];
+// Accents for telling windows apart: Tokyo Night's until sidebar.py says
+// which theme Dreamer has (dreamer_theme.py), then that theme's.
+let COLOURS = ["#7aa2f7", "#7dcfff", "#9ece6a", "#bb9af7", "#ff9e64", "#f7768e", "#e0af68", "#1abc9c"];
+const ACCENTS = ["blue", "cyan", "green", "magenta", "orange", "red", "yellow", "teal"];
+// The page's colours, by what dreamer_theme.palette names them.
+const PAINT = {
+  "--bg": "bg", "--bg-row": "surface", "--bg-hover": "hover", "--bg-active": "active",
+  "--fg": "fg", "--fg-dim": "dim", "--fg-faint": "faint", "--line": "line",
+  "--blue": "blue", "--green": "green", "--orange": "orange", "--red": "red", "--yellow": "yellow",
+};
+let painted = "";
+
+/** Paint the page in Dreamer's theme; a theme change repaints it. */
+function paint(theme) {
+  if (!theme || !theme.bg) return;
+  const key = JSON.stringify(theme);
+  if (key === painted) return;
+  painted = key;
+  const root = document.documentElement.style;
+  for (const [name, from] of Object.entries(PAINT)) if (theme[from]) root.setProperty(name, theme[from]);
+  root.setProperty("color-scheme", theme.scheme === "light" ? "light" : "dark");
+  COLOURS = ACCENTS.map((n, i) => theme[n] || COLOURS[i]);
+  drawn = "";  // the window colours come from COLOURS: draw them again
+}
 
 const list = document.getElementById("list");
 const problem = document.getElementById("problem");
@@ -78,6 +100,7 @@ async function poll() {
       return;
     }
     take(s.prefs);
+    paint(s.theme);
     view = s;
     say("");
     draw();

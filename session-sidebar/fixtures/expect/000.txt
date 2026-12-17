@@ -1,5 +1,5 @@
 ┌ Sessions ────────────────────────────────────────────────────────────────────┐
-│[web: http://127.0.0.1:47631/?v=0.2.10; open in Dreamer to see the page]      │
+│[web: http://127.0.0.1:47631/?v=0.2.11; open in Dreamer to see the page]      │
 │                                                                              │
 │                                                                              │
 │                                                                              │
