@@ -129,6 +129,10 @@ Twice a second it looks at every pane (`states.py`), the way
   The page is painted from them; a theme change shows within seconds. The
   shades in between are worked out, not the theme's own chrome colours.
   The same file is in Grunt and the 3D Model Viewer: keep them the same.
+- **The text follows the terminal's size.** Cmd-= and Cmd-- change the
+  terminal font, and the sidebar's text with it: the pane is a number of
+  characters wide, so the page's width says the font size (JetBrains Mono,
+  the default font, is 0.6 of its size wide; another font is a little off).
 
 ## Development
 

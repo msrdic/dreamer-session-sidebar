@@ -67,8 +67,8 @@ def palette(theme):
         "hover": mix(bg, fg, 0.09),
         "active": mix(bg, fg, 0.13),
         "line": mix(bg, fg, 0.12),
-        "dim": mix(fg, bg, 0.35),
-        "faint": mix(fg, bg, 0.55),
+        "dim": mix(fg, bg, 0.18),  # still easy to read: details, idle things
+        "faint": mix(fg, bg, 0.38),  # what can be missed
         "orange": mix(c["red"], c["yellow"], 0.5),
         "teal": mix(c["cyan"], c["green"], 0.5),
         "accent": c["blue"],

@@ -49,6 +49,14 @@ class Focus(unittest.TestCase):
         self.assertIsNone(sidebar.focus_pane(self.TERMS[:1], 1, self.AREAS))
 
 
+class Columns(unittest.TestCase):
+    def test_the_width_most_sidebar_panes_have(self):
+        panes = [{"pin": "msrdic-session-sidebar", "width": w} for w in (34, 34, 40)]
+        panes += [{"pin": None, "width": 120}, {"pin": "msrdic-agent-relay", "width": 34}]
+        self.assertEqual(sidebar.bar_columns({"panes": panes}), 34)
+        self.assertIsNone(sidebar.bar_columns({"panes": []}))
+
+
 class Prefs(unittest.TestCase):
     def fresh(self):
         return {"pinned": [], "colours": {}}
