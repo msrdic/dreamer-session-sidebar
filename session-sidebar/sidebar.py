@@ -142,6 +142,7 @@ def save_prefs():
 # ---- Following the panes ---------------------------------------------------------------
 
 import layout  # noqa: E402
+import dreamer_theme  # noqa: E402
 import states  # noqa: E402
 
 panes = {}  # pane id -> states.Pane
@@ -340,7 +341,7 @@ def poll():
         local["sessions"].append({"name": s["name"], "rows": rows})
     others = [{"name": h["name"], "state": h.get("state", ""), "detail": h.get("detail") or "",
                "local": False, "sessions": []} for h in hosts["list"]]
-    return {"version": VERSION, "now": now, "hosts": [local] + others}
+    return {"version": VERSION, "now": now, "hosts": [local] + others, "theme": dreamer_theme.current()}
 
 
 def follower():

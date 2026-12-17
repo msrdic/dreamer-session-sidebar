@@ -1,5 +1,6 @@
-/* Tokyo Night, the terminal theme in use. A web page cannot read
-   Dreamer's theme, so the colours are named here once. */
+/* Tokyo Night until sidebar.py tells the page Dreamer's theme in force
+   (dreamer_theme.py); sidebar.js then sets these from it, and again when
+   the theme changes. */
 :root {
   --bg: #1a1b26;
   --bg-row: #1f2335;

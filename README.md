@@ -123,7 +123,12 @@ Twice a second it looks at every pane (`states.py`), the way
   windows on several sessions, each session's active window counts as seen.
 - **Claude Code and Codex are read from their screens.** Other agents (pi,
   opencode, gemini) are judged by their output, like any program.
-- **The colours are Tokyo Night's.** A page cannot read Dreamer's theme.
+- **The colours follow Dreamer's theme.** A page cannot read the theme,
+  so `dreamer_theme.py` reads the swatch `dream themes` shows for the theme
+  in force, every 5 seconds: its background, foreground and eight colours.
+  The page is painted from them; a theme change shows within seconds. The
+  shades in between are worked out, not the theme's own chrome colours.
+  The same file is in Grunt and the 3D Model Viewer: keep them the same.
 
 ## Development
 
