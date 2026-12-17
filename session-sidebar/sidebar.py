@@ -341,7 +341,8 @@ def poll():
         local["sessions"].append({"name": s["name"], "rows": rows})
     others = [{"name": h["name"], "state": h.get("state", ""), "detail": h.get("detail") or "",
                "local": False, "sessions": []} for h in hosts["list"]]
-    return {"version": VERSION, "now": now, "hosts": [local] + others, "theme": dreamer_theme.current()}
+    return {"version": VERSION, "now": now, "hosts": [local] + others, "theme": dreamer_theme.current(),
+            "columns": bar_columns(topology)}
 
 
 def follower():
@@ -352,6 +353,15 @@ def follower():
             body = {"error": "Cannot read Dreamer: %s" % e}
         latest["body"] = json.dumps(body, ensure_ascii=False).encode()
         time.sleep(POLL_S)
+
+
+def bar_columns(topology):
+    """How many columns wide the sidebar's panes are (the most common width):
+    the page divides its width by it for the terminal's character width, so
+    its text follows the terminal's size (Cmd-= and Cmd--)."""
+    widths = [p.get("width") for p in topology.get("panes") or []
+              if p.get("pin") == layout.SIDEBAR_PIN and p.get("width")]
+    return max(set(widths), key=widths.count) if widths else None
 
 
 def focus_pane(terms, active_pane, areas):

@@ -114,7 +114,6 @@ h3 {
 }
 .name .head { overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; min-width: 0; }
 .name .tail { flex: 0 0 auto; }
-.row.idle .name { color: var(--fg-dim); }
 .row.active .name { color: var(--fg); }
 .detail {
   grid-column: 2;

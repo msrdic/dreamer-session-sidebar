@@ -17,6 +17,21 @@ const PAINT = {
 };
 let painted = "";
 
+// The terminal's text size, followed: Dreamer's font (JetBrains Mono) is 0.6
+// of its size wide, and the sidebar's pane is `columns` characters wide, so
+// the page's width says the size Cmd-= and Cmd-- have set. The page is
+// scaled so its 12 px text is drawn at that size.
+const ADVANCE = 0.6;
+const BASE_PX = 12;
+let columns = null;
+function fit() {
+  if (!columns || !innerWidth) return;
+  const size = innerWidth / columns / ADVANCE;
+  const zoom = Math.min(4, Math.max(0.5, size / BASE_PX));
+  if (Math.abs((parseFloat(document.body.style.zoom) || 1) - zoom) > 0.01) document.body.style.zoom = zoom.toFixed(3);
+}
+addEventListener("resize", fit);
+
 /** Paint the page in Dreamer's theme; a theme change repaints it. */
 function paint(theme) {
   if (!theme || !theme.bg) return;
@@ -101,6 +116,10 @@ async function poll() {
     }
     take(s.prefs);
     paint(s.theme);
+    if (s.columns && s.columns !== columns) {
+      columns = s.columns;
+      fit();
+    }
     view = s;
     say("");
     draw();
